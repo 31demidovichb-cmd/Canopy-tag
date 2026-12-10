@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canopy Tag 3D</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10251d;color:#f3ffe9;font-family:system-ui,Arial;overflow:hidden}
+#hud{position:fixed;z-index:2;top:12px;left:0;right:0;display:flex;justify-content:center;gap:10px;flex-wrap:wrap;pointer-events:none}
+.pill{background:#173c2ddd;border:1px solid #82b56a;border-radius:20px;padding:8px 14px;font-weight:800;box-shadow:0 4px 15px #0004}
+#title{position:fixed;left:16px;top:15px;color:#d6ff9d;font-weight:1000;letter-spacing:2px;font-size:20px;z-index:2}
+#help{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#173c2ddd;border:1px solid #82b56a;border-radius:14px;padding:9px 14px;text-align:center;font-size:13px;z-index:2;width:max-content;max-width:94vw}
+#restart,#shopButton{position:fixed;right:15px;z-index:3;border:0;border-radius:12px;padding:10px 15px;background:#d4ff8d;color:#183321;font-weight:900;cursor:pointer}#restart{top:15px}#shopButton{top:62px;background:#ffd36e}
+#shopPanel{position:fixed;z-index:5;right:15px;top:108px;width:min(340px,calc(100vw - 30px));max-height:70vh;overflow:auto;background:#173c2df2;border:2px solid #a5d87b;border-radius:18px;padding:14px;box-shadow:0 15px 45px #0009;display:none}#shopPanel h2{margin:0 0 5px;color:#d4ff8d}#shopPanel .shopTop{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}#shopPanel .cosmeticRow{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#28533c;border-radius:12px;padding:9px;margin:7px 0}#shopPanel .cosmeticRow small{display:block;color:#d6e9d1}#shopPanel button{border:0;border-radius:9px;padding:8px 10px;font-weight:900;background:#d4ff8d;color:#183321;cursor:pointer}#shopPanel .closeShop{background:#e8a4a0}
+#overlay{position:fixed;inset:0;background:#0c211dcc;display:flex;align-items:center;justify-content:center;text-align:center;z-index:4;padding:24px}
+.panel{max-width:500px;background:#204b35;border:2px solid #a5d87b;border-radius:22px;padding:28px;box-shadow:0 20px 70px #0008}
+.panel h1{color:#d4ff8d;font-size:clamp(30px,7vw,48px);margin:0 0 10px}.panel p{line-height:1.5}
+.panel button{border:0;border-radius:13px;background:#d4ff8d;color:#183321;padding:13px 25px;font-size:17px;font-weight:900;cursor:pointer}
+canvas{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<div id="title">🌳 CANOPY TAG 3D</div>
+<div id="hud"><div class="pill" id="status">Escape the chaser!</div><div class="pill">Tags: <span id="tags">0</span></div></div>
+<button id="restart">Restart</button>
+<button id="vrButton" style="position:fixed;right:15px;top:108px;z-index:4;border:0;border-radius:12px;padding:11px 16px;background:#8de4ff;color:#123044;font-weight:900;cursor:pointer">🥽 Enter VR</button>
+<button id="shopButton">🎒 Cosmetics</button>
+<div id="shopPanel"><div class="shopTop"><div><h2>Cosmetic Shop</h2><small>Customize your gorilla</small></div><button class="closeShop" id="closeShop">✕</button></div><div id="coinCount">🌰 Acorns: 150</div><div id="cosmeticList"></div></div>
+<div id="help">WASD / arrows: move · Space: jump · Shift: sprint · Mouse: look around · Click: lock mouse · First-person hands visible · Walk through the big stump doorway · Cosmetics: shop button</div>
+<div id="overlay"><div class="panel"><h1>CANOPY TAG 3D</h1><p>Explore a 3D treehouse forest, leap across platforms, and avoid the red gorilla!</p><p><b>WASD</b> to move · <b>Space</b> to jump · <b>Shift</b> to sprint<br>First-person view with visible gorilla hands. Drag to look around, or click the world for mouse look.</p><button id="start">Play game</button></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { VRButton } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/webxr/VRButton.js';
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9bb9c4);scene.fog=new THREE.FogExp2(0xb5c9b8,.012);
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,500);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.xr.enabled=true;renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;document.body.appendChild(renderer.domElement);
+const vrButton=VRButton.createButton(renderer);vrButton.style.display='none';document.body.appendChild(vrButton);
+document.getElementById('vrButton').addEventListener('click',()=>{if(!navigator.xr){status.textContent='WebXR is not available here. Open this game in Quest Browser.';return;}vrButton.click();});
+const vrControllers=[renderer.xr.getController(0),renderer.xr.getController(1)];
+for(let i=0;i<vrControllers.length;i++){const hand=new THREE.Mesh(new THREE.SphereGeometry(.13,12,9),new THREE.MeshStandardMaterial({color:0x7969d4,roughness:.9}));vrControllers[i].add(hand);scene.add(vrControllers[i]);}
+scene.add(new THREE.HemisphereLight(0xdceeff,0x35452e,1.35));
+const sun=new THREE.DirectionalLight(0xffe5bd,3.1);sun.position.set(-22,38,24);sun.castShadow=true;sun.shadow.mapSize.set(3072,3072);sun.shadow.camera.left=-105;sun.shadow.camera.right=105;sun.shadow.camera.top=105;sun.shadow.camera.bottom=-105;sun.shadow.bias=-.00025;sun.shadow.normalBias=.025;scene.add(sun);
+const fill=new THREE.DirectionalLight(0xb9d8ff,.55);fill.position.set(20,12,-18);scene.add(fill);
+// Soft, drifting clouds made from overlapping low-poly puffs.
+const cloudMaterial=new THREE.MeshStandardMaterial({color:0xf4f7f2,roughness:1,transparent:true,opacity:.94});
+const cloudGeometry=new THREE.SphereGeometry(1,14,10);
+const cloudGroups=[];
+for(let i=0;i<13;i++){
+ const cloud=new THREE.Group();
+ const puffCount=5+Math.floor(Math.random()*4);
+ for(let j=0;j<puffCount;j++){
+  const puff=new THREE.Mesh(cloudGeometry,cloudMaterial);
+  const scale=.9+Math.random()*.9;
+  puff.scale.set(scale*1.35,scale*.62,scale*.78);
+  puff.position.set((j-(puffCount-1)/2)*1.35,(Math.random()-.5)*.45,(Math.random()-.5)*.65);
+  puff.castShadow=false;puff.receiveShadow=false;cloud.add(puff);
+ }
+ cloud.position.set((Math.random()-.5)*210,34+Math.random()*22,(Math.random()-.5)*210);
+ cloud.userData.drift=.45+Math.random()*.42;
+ scene.add(cloud);cloudGroups.push(cloud);
+}
+const mat=(color,roughness=.9)=>new THREE.MeshStandardMaterial({color,roughness});
+// Fine procedural ground grain gives the forest floor texture without external image files.
+const texCanvas=document.createElement('canvas');texCanvas.width=256;texCanvas.height=256;const tx=texCanvas.getContext('2d');tx.fillStyle='#527c43';tx.fillRect(0,0,256,256);for(let i=0;i<5200;i++){const x=Math.random()*256,y=Math.random()*256,v=55+Math.random()*75;tx.fillStyle=`rgba(${35+v*.35|0},${75+v*.45|0},${25+v*.18|0},${Math.random()*.32})`;tx.fillRect(x,y,1+Math.random()*3,1+Math.random()*2);}const groundTex=new THREE.CanvasTexture(texCanvas);groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping;groundTex.repeat.set(26,26);groundTex.colorSpace=THREE.SRGBColorSpace;
+const grassFloor=new THREE.MeshStandardMaterial({color:0xffffff,map:groundTex,roughness:1});
+const grass=mat(0x5da85b),bark=mat(0x795337),leaf1=mat(0x287b4d),leaf2=mat(0x39985a),wood=mat(0x986c45),topmat=mat(0x83c65c),purple=mat(0x6c59c9),red=mat(0xe6534c),white=mat(0xffffff),black=mat(0x17251d);
+function box(x,y,z,w,h,d,m){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+function ball(x,y,z,r,m,sx=1,sy=1,sz=1){let o=new THREE.Mesh(new THREE.SphereGeometry(r,18,14),m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=true;scene.add(o);return o}
+const ground=new THREE.Mesh(new THREE.BoxGeometry(220,1,220),grassFloor);ground.position.set(0,-.55,0);ground.receiveShadow=true;scene.add(ground);
+// Tall forest-boundary walls enclose the expanded play area.
+const wallStone=mat(0x596b56),wallTrim=mat(0x344b3b),wallMoss=mat(0x71865b);
+const wallHeight=14,wallThickness=3,wallEdge=108.5;
+// Four continuous walls form a closed square perimeter.
+box(0,wallHeight/2,-wallEdge,220,wallHeight,wallThickness,wallStone);
+box(0,wallHeight/2, wallEdge,220,wallHeight,wallThickness,wallStone);
+box(-wallEdge,wallHeight/2,0,wallThickness,wallHeight,220,wallStone);
+box( wallEdge,wallHeight/2,0,wallThickness,wallHeight,220,wallStone);
+// Dark top rails and regularly spaced buttresses make the boundary read clearly.
+box(0,wallHeight+.12,-wallEdge,222,.45,3.35,wallTrim);
+box(0,wallHeight+.12, wallEdge,222,.45,3.35,wallTrim);
+box(-wallEdge,wallHeight+.12,0,3.35,.45,222,wallTrim);
+box( wallEdge,wallHeight+.12,0,3.35,.45,222,wallTrim);
+for(let i=0;i<=20;i++){
+ const t=-105+i*10.5;
+ for(const z of [-wallEdge,wallEdge]){box(t,wallHeight/2,z,1.15,wallHeight+.7,3.5,wallTrim);box(t,wallHeight+.5,z,1.7,.35,3.8,wallMoss);}
+ for(const x of [-wallEdge,wallEdge]){box(x,wallHeight/2,t,3.5,wallHeight+.7,1.15,wallTrim);box(x,wallHeight+.5,t,3.8,.35,1.7,wallMoss);}
+}
+const platforms=[
+{x:0,z:0,y:0,w:220,d:220},
+{x:-5,z:-5,y:2.2,w:5,d:4},{x:1,z:-10,y:4.1,w:5,d:4},{x:8,z:-5,y:2.6,w:5,d:4},
+{x:12,z:-12,y:5.4,w:4,d:4},{x:-12,z:-12,y:4.4,w:4,d:4},
+{x:-9,z:7,y:2.4,w:4,d:4},{x:-1,z:12,y:4.2,w:5,d:4},{x:8,z:10,y:2.8,w:5,d:4},
+{x:0,z:-27,y:8.6,w:11.4,d:11.4}
+];
+for(let i=1;i<platforms.length;i++){let p=platforms[i];box(p.x,p.y-.22,p.z,p.w,.45,p.d,wood);box(p.x,p.y+.015,p.z,p.w,.12,p.d,topmat);}
+function tree(x,z,s=1){let trunk=box(x,2*s,z,.72*s,4*s,.72*s,bark);trunk.rotation.z=(Math.random()-.5)*.055;for(let i=0;i<5;i++){let a=ball(x+(Math.sin(i*2.1)*.78*s),4.0*s+(i%3)*.55*s,z+(Math.cos(i*2.1)*.78*s),1.55*s,i%2?leaf1:leaf2,1.05,.9,.95);a.material= a.material.clone();a.material.roughness=.98;}for(let r=0;r<3;r++){const root=box(x+(r-1)*.48*s,.12*s,z+.45*s,.18*s,.25*s,1.25*s,bark);root.rotation.y=(r-1)*.5;}}
+[[-18,-17,1.3],[18,-18,1.2],[-20,13,1.4],[19,17,1.4],[-3,-22,1],[5,22,1.1],[23,0,1.2],[-24,-3,1.1]].forEach(t=>tree(...t));
+// A wider outer woodland ring makes the expanded world feel like a continuous forest.
+for(let i=0;i<58;i++){const a=Math.random()*Math.PI*2,r=43+Math.random()*53;const x=Math.cos(a)*r,z=Math.sin(a)*r;tree(x,z,.8+Math.random()*.8);}
+// Iconic Gorilla Tag-inspired central climbing stump.
+const stumpX=0,stumpZ=-29,stumpRadius=5.6,stumpHeight=8.6;
+const stumpBark=mat(0x60402b),stumpBarkLight=mat(0x795239),cutWood=mat(0xb98550),cutWoodLight=mat(0xd0a16b),scarMat=mat(0x38291f);
+// Procedural bark texture: long grain, cracks, knots and subtle color variation.
+const barkCanvas=document.createElement('canvas');barkCanvas.width=512;barkCanvas.height=512;
+const bctx=barkCanvas.getContext('2d');bctx.fillStyle='#59402d';bctx.fillRect(0,0,512,512);
+for(let i=0;i<2100;i++){const x=Math.random()*512,y=Math.random()*512,w=1+Math.random()*7,h=12+Math.random()*100;bctx.fillStyle=Math.random()>.5?'rgba(27,17,11,.20)':'rgba(174,119,70,.16)';bctx.fillRect(x,y,w,h);}
+for(let i=0;i<22;i++){const x=Math.random()*512,y=Math.random()*512,r=3+Math.random()*10;bctx.strokeStyle='rgba(28,17,11,.35)';bctx.lineWidth=2;bctx.beginPath();bctx.ellipse(x,y,r*1.6,r,Math.random(),0,Math.PI*2);bctx.stroke();}
+const barkTexture=new THREE.CanvasTexture(barkCanvas);barkTexture.wrapS=barkTexture.wrapT=THREE.RepeatWrapping;barkTexture.repeat.set(2,1);barkTexture.colorSpace=THREE.SRGBColorSpace;
+stumpBark.map=barkTexture;stumpBark.bumpMap=barkTexture;stumpBark.bumpScale=.22;stumpBark.roughness=1;
+stumpBarkLight.map=barkTexture;stumpBarkLight.bumpMap=barkTexture;stumpBarkLight.bumpScale=.18;
+// Hollow stump shell with a wide doorway facing the main forest (+Z).
+// The missing front arc is the walk-in entrance; the inside is open to the ground.
+const doorwayHalfAngle=.34;
+const stumpShellMat=stumpBark.clone();stumpShellMat.side=THREE.DoubleSide;
+const stumpGeometry=new THREE.CylinderGeometry(stumpRadius*.98,stumpRadius*1.12,stumpHeight,48,12,true,doorwayHalfAngle,Math.PI*2-doorwayHalfAngle*2);
+const stumpPos=stumpGeometry.attributes.position;
+for(let i=0;i<stumpPos.count;i++){const x=stumpPos.getX(i),y=stumpPos.getY(i),z=stumpPos.getZ(i);const a=Math.atan2(z,x);const waviness=1+.025*Math.sin(a*7)+.018*Math.sin(a*13+y*.8);stumpPos.setXYZ(i,x*waviness,y,z*waviness);}
+stumpGeometry.computeVertexNormals();
+const stump=new THREE.Mesh(stumpGeometry,stumpShellMat);
+stump.position.set(stumpX,stumpHeight/2,stumpZ);stump.castShadow=true;stump.receiveShadow=true;scene.add(stump);
+// A solid, thick wooden floor fills the hollow stump. Its top is slightly
+// above the forest ground, and floorAt() below uses the same height so the
+// player can walk around inside instead of falling through it.
+const stumpFloorRadius=stumpRadius-.34;
+const stumpFloorTop=.92;
+const stumpFloorMat=stumpBarkLight.clone();stumpFloorMat.side=THREE.DoubleSide;
+const stumpInteriorFloor=new THREE.Mesh(new THREE.CylinderGeometry(stumpFloorRadius,stumpFloorRadius,.22,64),stumpFloorMat);
+stumpInteriorFloor.position.set(stumpX,stumpFloorTop-.11,stumpZ);stumpInteriorFloor.receiveShadow=true;stumpInteriorFloor.castShadow=true;scene.add(stumpInteriorFloor);
+// Wide, solid-looking floorboards cover the entire circular interior.
+// The hidden cylinder beneath them guarantees there are no gaps to fall through.
+const floorBoardMats=[cutWood,cutWoodLight,mat(0xa97949),mat(0x98683f)];
+const plankWidth=.82, plankGap=.045;
+for(let i=-6;i<=6;i++){
+ const x=i*(plankWidth+plankGap);
+ const halfChord=Math.sqrt(Math.max(0,stumpFloorRadius*stumpFloorRadius-x*x));
+ if(halfChord<.35) continue;
+ const board=new THREE.Mesh(new THREE.BoxGeometry(plankWidth,.09,halfChord*2),floorBoardMats[(i+6)%floorBoardMats.length]);
+ board.position.set(stumpX+x,stumpFloorTop+.045,stumpZ);board.receiveShadow=true;board.castShadow=true;scene.add(board);
+ // Small dark nail heads make the boards read clearly as timber flooring.
+ for(const zSign of [-1,1]){
+  const nail=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.012,8),scarMat);
+  nail.position.set(stumpX+x-plankWidth*.32,stumpFloorTop+.095,stumpZ+zSign*(halfChord-.18));
+  nail.castShadow=true;scene.add(nail);
+ }
+}
+// A broad wooden ramp rises from the forest path to the raised doorway floor.
+const entryRampMat=mat(0x795035);
+const entryRamp=new THREE.Mesh(new THREE.BoxGeometry(4.8,.16,3.8),entryRampMat);
+entryRamp.position.set(stumpX,.45,stumpZ+7.05);
+entryRamp.rotation.x=Math.atan2(.92,3.8);
+entryRamp.receiveShadow=true;entryRamp.castShadow=true;scene.add(entryRamp);
+// A darker inner rim gives the hollow opening depth.
+const innerRim=new THREE.Mesh(new THREE.TorusGeometry(stumpRadius-.18,.12,8,48),stumpBarkLight);
+innerRim.rotation.x=Math.PI/2;innerRim.position.set(stumpX,stumpHeight-.35,stumpZ);scene.add(innerRim);
+// Broad cut top with visible growth rings.
+const topGeometry=new THREE.CylinderGeometry(stumpRadius*.99,stumpRadius*.99,.42,48,3);
+const topPos=topGeometry.attributes.position;for(let i=0;i<topPos.count;i++){const x=topPos.getX(i),z=topPos.getZ(i),a=Math.atan2(z,x),r=Math.hypot(x,z);const wobble=1+.012*Math.sin(a*9)+.008*Math.cos(a*5);topPos.setXYZ(i,x*wobble,topPos.getY(i),z*wobble);}topGeometry.computeVertexNormals();
+const stumpTop=new THREE.Mesh(topGeometry,cutWood);
+stumpTop.position.set(stumpX,stumpHeight+.12,stumpZ);stumpTop.castShadow=true;stumpTop.receiveShadow=true;scene.add(stumpTop);
+for(let r=1;r<=4;r++){
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(r*1.02,.035,6,80),cutWoodLight);
+ ring.rotation.x=Math.PI/2;ring.position.set(stumpX,stumpHeight+.345,stumpZ);scene.add(ring);
+}
+// Vertical bark ridges and chunky roots give the stump a recognizable silhouette.
+for(let i=0;i<18;i++){
+ const a=i/18*Math.PI*2,rad=stumpRadius*.98;
+ // Leave the doorway clear of bark ribs.
+ const frontAngle=Math.atan2(Math.sin(a),Math.cos(a));
+ if(Math.abs(frontAngle)>.48){
+  const ridge=new THREE.Mesh(new THREE.BoxGeometry(.24,stumpHeight*.92,.34),i%3===0?stumpBarkLight:stumpBark);
+  ridge.position.set(stumpX+Math.cos(a)*rad,stumpHeight*.48,stumpZ+Math.sin(a)*rad);
+  ridge.rotation.y=-a;ridge.castShadow=true;scene.add(ridge);
+ }
+ const root=new THREE.Mesh(new THREE.CylinderGeometry(.12,.82,4.8,9,3),stumpBarkLight);
+ root.position.set(stumpX+Math.cos(a)*5.0,.34,stumpZ+Math.sin(a)*5.0);root.rotation.z=Math.cos(a)*.18;root.rotation.x=Math.sin(a)*.18;root.rotation.y=-a;root.castShadow=true;root.receiveShadow=true;scene.add(root);
+ // Smaller branching rootlets blend each major root into the forest floor.
+ const rootlet=new THREE.Mesh(new THREE.CylinderGeometry(.04,.28,2.1,7),stumpBark);rootlet.position.set(stumpX+Math.cos(a)*6.7,.14,stumpZ+Math.sin(a)*6.7);rootlet.rotation.z=Math.cos(a)*.3;rootlet.rotation.x=Math.sin(a)*.3;rootlet.rotation.y=-a;scene.add(rootlet);
+}
+// Moss patches and small broken branch scars make the old stump feel weathered.
+const mossMat=mat(0x526f3d);
+for(let i=0;i<13;i++){const a=(i/13)*Math.PI*2;if(Math.abs(Math.atan2(Math.sin(a),Math.cos(a)))<.48)continue;const moss=new THREE.Mesh(new THREE.SphereGeometry(.55+Math.random()*.45,9,6),mossMat);moss.scale.set(1.2,.22,.55);moss.position.set(Math.cos(a)*5.48,.28,stumpZ+Math.sin(a)*5.48);moss.rotation.y=-a;scene.add(moss);}
+for(const scar of [[-3.8,5.8,-29.2],[3.9,6.7,-30.2],[-4.8,3.1,-27.8]]){const branch=new THREE.Mesh(new THREE.CylinderGeometry(.22,.48,.95,8),stumpBarkLight);branch.position.set(scar[0],scar[1],scar[2]);branch.rotation.z=.7;branch.rotation.x=.35;branch.castShadow=true;scene.add(branch);const cut=new THREE.Mesh(new THREE.CylinderGeometry(.23,.23,.035,8),scarMat);cut.position.set(scar[0]+.27,scar[1]+.34,scar[2]);cut.rotation.z=.7;cut.rotation.x=.35;scene.add(cut);}
+// Removed the extra floating platforms beside the stump. The entrance ramp remains.
+// Removed the floating yellow-green sky dots.
+// Scattered grass clumps and stones break up the flat forest floor.
+const pebbleMat=mat(0x777d68),tuftMat=mat(0x719653);
+for(let i=0;i<420;i++){const x=(Math.random()-.5)*190,z=(Math.random()-.5)*190;if(Math.abs(x)<14&&Math.abs(z)<14)continue;const peb=new THREE.Mesh(new THREE.DodecahedronGeometry(.12+Math.random()*.16,0),pebbleMat);peb.position.set(x,.02,z);peb.scale.y=.45;peb.rotation.set(Math.random(),Math.random(),Math.random());peb.castShadow=true;peb.receiveShadow=true;scene.add(peb);if(i%2===0){const tuft=new THREE.Mesh(new THREE.ConeGeometry(.07,.38,4),tuftMat);tuft.position.set(x+.18,.18,z+.12);tuft.rotation.z=(Math.random()-.5)*.35;scene.add(tuft);}}
+function makeGorilla(color){
+ const g=new THREE.Group();
+ const chestMat=new THREE.MeshStandardMaterial({color:0xb9b8b0,roughness:.96}),muzzleMat=new THREE.MeshStandardMaterial({color:0xa9a8a1,roughness:.88}),hatMat=mat(0x171717,.42);
+ // Compact floating torso: this character has no legs.
+ const torso=new THREE.Mesh(new THREE.IcosahedronGeometry(.78,1),color);
+ torso.scale.set(1.02,1.16,.78);torso.position.set(0,.98,0);torso.castShadow=true;g.add(torso);
+ const chest=new THREE.Mesh(new THREE.DodecahedronGeometry(.55,0),chestMat);
+ chest.scale.set(.95,1.08,.24);chest.position.set(0,.94,.57);g.add(chest);
+ // Large head, flat brow and broad muzzle.
+ const head=new THREE.Mesh(new THREE.IcosahedronGeometry(.57,1),color);
+ head.scale.set(1.08,1.02,.9);head.position.set(0,1.94,.02);head.castShadow=true;g.add(head);
+ const brow=new THREE.Mesh(new THREE.BoxGeometry(.83,.16,.18),color);
+ brow.position.set(0,2.12,.49);g.add(brow);
+ const muzzle=new THREE.Mesh(new THREE.BoxGeometry(.78,.48,.28),muzzleMat);
+ muzzle.position.set(0,1.69,.53);g.add(muzzle);
+ const nose=new THREE.Mesh(new THREE.BoxGeometry(.26,.13,.1),black);
+ nose.position.set(0,1.83,.69);g.add(nose);
+ for(const side of [-1,1]){
+   const eye=new THREE.Mesh(new THREE.SphereGeometry(.13,8,6),white);
+   eye.position.set(side*.22,2.02,.49);g.add(eye);
+   const pupil=new THREE.Mesh(new THREE.SphereGeometry(.065,7,5),black);
+   pupil.position.set(side*.22,2.02,.60);g.add(pupil);
+   // Extra-long upper arms and forearms, angled down and out like a tag-game gorilla.
+   const upper=new THREE.Mesh(new THREE.CylinderGeometry(.25,.29,1.05,7),color);
+   upper.position.set(side*.88,.62,.02);upper.rotation.z=side*.53;upper.castShadow=true;g.add(upper);
+   const fore=new THREE.Mesh(new THREE.CylinderGeometry(.22,.27,.82,7),color);
+   fore.position.set(side*1.38,.04,.14);fore.rotation.z=side*.22;fore.castShadow=true;g.add(fore);
+   // Broad palm and four squared-off fingers.
+   const palm=new THREE.Mesh(new THREE.DodecahedronGeometry(.31,0),color);
+   palm.scale.set(1.18,.78,1.08);palm.position.set(side*1.52,-.42,.25);palm.castShadow=true;g.add(palm);
+   for(let j=0;j<4;j++){
+     const finger=new THREE.Mesh(new THREE.BoxGeometry(.13,.34,.15),color);
+     finger.position.set(side*(1.30+j*.14),-.69,.34);finger.rotation.z=side*(.08+j*.09);g.add(finger);
+   }
+   const thumb=new THREE.Mesh(new THREE.BoxGeometry(.16,.3,.16),color);
+   thumb.position.set(side*1.78,-.43,.48);thumb.rotation.z=-side*.7;g.add(thumb);
+ }
+ // Cosmetic attachment points are separate from the avatar body.
+ const roots={head:new THREE.Group(),leftHand:new THREE.Group(),rightHand:new THREE.Group(),badge:new THREE.Group()};
+ roots.head.position.set(0,2.48,0);
+ roots.leftHand.position.set(-1.52,-.42,.25);
+ roots.rightHand.position.set(1.52,-.42,.25);
+ roots.badge.position.set(0,1.05,.78);
+ Object.values(roots).forEach(root=>g.add(root));
+ g.userData.cosmeticRoots=roots;
+ return g;
+}
+const player=makeGorilla(purple),bot=makeGorilla(red);player.scale.setScalar(1.12);bot.scale.setScalar(1.0);player.position.set(0,0,8);bot.position.set(11,0,-14);
+// First-person view: hide the full local avatar and render a pair of gorilla arms on the camera.
+player.visible=false;
+const viewHands=new THREE.Group();camera.add(viewHands);
+const armMat=new THREE.MeshStandardMaterial({color:0x6c59c9,roughness:.88});
+const palmMat=new THREE.MeshStandardMaterial({color:0x7969d4,roughness:.9});
+function makeViewArm(side){
+ const arm=new THREE.Group();
+ const upper=new THREE.Mesh(new THREE.CapsuleGeometry(.135,.52,5,8),armMat);
+ upper.position.set(side*.58,-.39,-.52);upper.rotation.z=-side*.58;arm.add(upper);
+ const fore=new THREE.Mesh(new THREE.CapsuleGeometry(.12,.48,5,8),armMat);
+ fore.position.set(side*.43,-.65,-.88);fore.rotation.z=-side*.28;arm.add(fore);
+ const hand=new THREE.Mesh(new THREE.SphereGeometry(.2,12,9),palmMat);
+ hand.scale.set(1.15,.78,1.15);hand.position.set(side*.4,-.77,-1.12);arm.add(hand);
+ for(let i=0;i<4;i++){
+  const finger=new THREE.Mesh(new THREE.CapsuleGeometry(.045,.18,3,6),palmMat);
+  finger.position.set(side*.4+(i-1.5)*.095,-.89,-1.23);finger.rotation.x=-.25;arm.add(finger);
+ }
+ const thumb=new THREE.Mesh(new THREE.CapsuleGeometry(.05,.16,3,6),palmMat);
+ thumb.position.set(side*.22,-.78,-1.14);thumb.rotation.z=side*.8;arm.add(thumb);
+ viewHands.add(arm);return arm;
+}
+const leftViewArm=makeViewArm(-1),rightViewArm=makeViewArm(1);
+// Local cosmetic collection. The same cosmetics are displayed on the player and the chaser.
+const cosmeticCatalog=[
+ {id:'top_hat',name:'Classic Top Hat',slot:'head',price:0,kind:'hat'},
+ {id:'leaf_crown',name:'Leaf Crown',slot:'head',price:35,kind:'crown'},
+ {id:'sun_cap',name:'Sunny Cap',slot:'head',price:55,kind:'cap'},
+ {id:'star_badge',name:'Star Badge',slot:'badge',price:25,kind:'badge'},
+ {id:'rainbow_badge',name:'Rainbow Badge',slot:'badge',price:60,kind:'rainbow'},
+ {id:'wooden_club',name:'Wooden Holdable',slot:'rightHand',price:45,kind:'holdable'},
+ {id:'leaf_wand',name:'Leaf Wand',slot:'leftHand',price:50,kind:'wand'},
+ {id:'wrist_bands',name:'Green Wrist Bands',slot:'bothHands',price:40,kind:'bands'}
+];
+let acorns=150;
+let unlocked=new Set(['top_hat']);
+try{const saved=JSON.parse(localStorage.getItem('canopyCosmetics')||'null');if(saved){acorns=Number.isFinite(saved.acorns)?saved.acorns:150;unlocked=new Set(saved.unlocked||['top_hat']);unlocked.add('top_hat');}}catch(e){}
+const equipped={head:'top_hat',leftHand:'',rightHand:'',badge:''};
+const cosmeticObjects=new Map();
+function clearCosmetic(slot){const old=cosmeticObjects.get(slot);if(old){old.parent.remove(old);cosmeticObjects.delete(slot);}}
+function makeCosmetic(item){
+ const group=new THREE.Group();const gold=mat(0xf2c94c),dark=mat(0x252525),green=mat(0x75bd55),pink=mat(0xff75b7),blue=mat(0x62b9e8);
+ if(item.kind==='hat'){
+  const brim=new THREE.Mesh(new THREE.CylinderGeometry(.58,.58,.12,8),dark);brim.position.y=.02;group.add(brim);
+  const crown=new THREE.Mesh(new THREE.CylinderGeometry(.34,.38,.65,8),dark);crown.position.y=.38;group.add(crown);
+ }else if(item.kind==='crown'){
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(.43,.09,6,9),green);ring.rotation.x=Math.PI/2;group.add(ring);
+  for(let i=0;i<7;i++){const leaf=new THREE.Mesh(new THREE.ConeGeometry(.13,.42,5),i%2?green:mat(0x9cda65));leaf.position.set(Math.cos(i*Math.PI*2/7)*.42,.2,Math.sin(i*Math.PI*2/7)*.42);leaf.rotation.z=-Math.cos(i*Math.PI*2/7)*.5;leaf.rotation.x=Math.sin(i*Math.PI*2/7)*.5;group.add(leaf);}
+ }else if(item.kind==='cap'){
+  const dome=new THREE.Mesh(new THREE.SphereGeometry(.42,10,7,0,Math.PI*2,0,Math.PI/2),blue);dome.position.y=.12;group.add(dome);
+  const brim=new THREE.Mesh(new THREE.BoxGeometry(.85,.08,.5),gold);brim.position.set(0,.04,.25);group.add(brim);
+ }else if(item.kind==='badge'||item.kind==='rainbow'){
+  const badge=new THREE.Mesh(new THREE.CylinderGeometry(.27,.27,.09,6),item.kind==='badge'?gold:pink);badge.rotation.x=Math.PI/2;group.add(badge);
+  const star=new THREE.Mesh(new THREE.IcosahedronGeometry(.16,0),item.kind==='badge'?mat(0xffffff):blue);star.position.z=.08;group.add(star);
+ }else if(item.kind==='holdable'||item.kind==='wand'){
+  const stick=new THREE.Mesh(new THREE.CylinderGeometry(.055,.075,.95,7),item.kind==='wand'?green:wood);stick.rotation.x=.25;stick.position.y=.38;group.add(stick);
+  const tip=new THREE.Mesh(new THREE.IcosahedronGeometry(.22,0),item.kind==='wand'?green:gold);tip.position.set(0,.9,0);group.add(tip);
+ }else if(item.kind==='bands'){
+  const bandMat=mat(0x70db8a);
+  const band=new THREE.Mesh(new THREE.TorusGeometry(.24,.07,6,10),bandMat);band.rotation.x=Math.PI/2;group.add(band);
+ }
+ return group;
+}
+function equipCosmetic(id){
+ const item=cosmeticCatalog.find(c=>c.id===id);if(!item||!unlocked.has(id))return;
+ const slots=item.slot==='bothHands'?['leftHand','rightHand']:[item.slot];
+ for(const slot of slots){clearCosmetic(slot);const root=player.userData.cosmeticRoots[slot];if(!root)continue;const obj=makeCosmetic(item);root.add(obj);cosmeticObjects.set(slot,obj);equipped[slot]=id;}
+}
+function saveCosmetics(){try{localStorage.setItem('canopyCosmetics',JSON.stringify({acorns,unlocked:[...unlocked]}));}catch(e){}}
+const cosmeticList=document.getElementById('cosmeticList');
+function renderCosmeticShop(){
+ document.getElementById('coinCount').textContent='🌰 Acorns: '+acorns;
+ cosmeticList.innerHTML='';
+ for(const item of cosmeticCatalog){const row=document.createElement('div');row.className='cosmeticRow';const info=document.createElement('div');info.innerHTML='<b>'+item.name+'</b><small>'+({head:'Head',badge:'Badge',rightHand:'Right hand',leftHand:'Left hand',bothHands:'Both hands'}[item.slot])+' · '+(item.price===0?'Free':item.price+' acorns')+'</small>';
+ const button=document.createElement('button');const owned=unlocked.has(item.id);button.textContent=owned?(equipped[item.slot]===item.id?'Equipped':'Equip'):(item.price+' 🌰');button.disabled=owned&&equipped[item.slot]===item.id;
+ button.onclick=()=>{if(!owned){if(acorns<item.price){button.textContent='Need more!';return;}acorns-=item.price;unlocked.add(item.id);saveCosmetics();}equipCosmetic(item.id);saveCosmetics();renderCosmeticShop();};row.append(info,button);cosmeticList.append(row);
+ }
+}
+function awardAcorns(amount){acorns+=amount;saveCosmetics();renderCosmeticShop();}
+equipCosmetic('top_hat');renderCosmeticShop();
+document.getElementById('shopButton').onclick=()=>{const panel=document.getElementById('shopPanel');panel.style.display=panel.style.display==='block'?'none':'block';renderCosmeticShop();};
+document.getElementById('closeShop').onclick=()=>document.getElementById('shopPanel').style.display='none';
+
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space')e.preventDefault()});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let yaw=0,pitch=-.12,drag=false,lastX=0,lastY=0,locked=false;
+renderer.domElement.addEventListener('click',()=>{if(started)renderer.domElement.requestPointerLock?.()});
+document.addEventListener('pointerlockchange',()=>locked=document.pointerLockElement===renderer.domElement);
+document.addEventListener('mousemove',e=>{if(locked){yaw-=e.movementX*.0025;pitch=Math.max(-.75,Math.min(.45,pitch-e.movementY*.002));}else if(drag){yaw-=(e.clientX-lastX)*.006;pitch=Math.max(-.75,Math.min(.45,pitch-(e.clientY-lastY)*.004));lastX=e.clientX;lastY=e.clientY;}});
+renderer.domElement.addEventListener('pointerdown',e=>{if(!locked){drag=true;lastX=e.clientX;lastY=e.clientY}});addEventListener('pointerup',()=>drag=false);
+let vy=0,botVy=0,onGround=true,botGround=true,elapsed=0,tags=0,started=false,ended=false,last=performance.now();
+
+// AI tuning values (the browser-game equivalent of public Unity Inspector variables).
+const aiSettings={patrolSpeed:2.2,chaseSpeed:4.1,detectionRadius:8.5,tagCooldown:1.25,tagDistance:1.35};
+const patrolWaypoints=[new THREE.Vector3(11,0,-14),new THREE.Vector3(16,0,-8),new THREE.Vector3(9,0,-3),new THREE.Vector3(2,0,-10)];
+let patrolIndex=0,aiState='patrol',tagCooldownLeft=0;
+const botVelocity=new THREE.Vector3();
+const status=document.getElementById('status'),tagsEl=document.getElementById('tags'),overlay=document.getElementById('overlay');
+function restart(){player.position.set(0,0,8);bot.position.set(11,0,-14);vy=botVy=0;botVelocity.set(0,0,0);patrolIndex=0;aiState='patrol';tagCooldownLeft=0;elapsed=0;tags=0;ended=false;tagsEl.textContent='0';status.textContent='Escape the chaser!';}
+document.getElementById('restart').onclick=()=>{restart();started=true;overlay.style.display='none'};
+document.getElementById('start').onclick=()=>{restart();started=true;overlay.style.display='none'};
+function floorAt(x,z,feet){let best=0;for(let i=1;i<platforms.length;i++){let p=platforms[i];if(x>p.x-p.w/2-.25&&x<p.x+p.w/2+.25&&z>p.z-p.d/2-.25&&z<p.z+p.d/2+.25&&feet>=p.y-.25&&feet<p.y+1.1)best=Math.max(best,p.y);}const sx=x-stumpX,sz=z-stumpZ;if(sx*sx+sz*sz<stumpFloorRadius*stumpFloorRadius&&feet>=-.25&&feet<1.8)best=Math.max(best,stumpFloorTop);if(Math.abs(sx)<2.55&&sz>3.2&&sz<7.0){const rampY=THREE.MathUtils.clamp((7.0-sz)/3.8*stumpFloorTop,0,stumpFloorTop);if(feet>=rampY-.3&&feet<rampY+1.1)best=Math.max(best,rampY);}return best;}
+function moveActor(obj,dt){
+ let dir=new THREE.Vector3();
+ if(keys.w||keys.arrowup)dir.z-=1;if(keys.s||keys.arrowdown)dir.z+=1;
+ if(keys.a||keys.arrowleft)dir.x-=1;if(keys.d||keys.arrowright)dir.x+=1;
+ dir.normalize().applyAxisAngle(new THREE.Vector3(0,1,0),yaw);
+ const speed=keys.shift?10:6.3;
+ obj.position.x+=dir.x*speed*dt;obj.position.z+=dir.z*speed*dt;
+ if(dir.lengthSq()>.01)obj.rotation.y=Math.atan2(dir.x,dir.z);
+ if(keys[' ']&&onGround){vy=9.5;onGround=false;}
+ obj.position.x=THREE.MathUtils.clamp(obj.position.x,-103.5,103.5);obj.position.z=THREE.MathUtils.clamp(obj.position.z,-103.5,103.5);
+ vy-=22*dt;obj.position.y+=vy*dt;
+ let f=floorAt(obj.position.x,obj.position.z,obj.position.y);
+ if(obj.position.y<=f){obj.position.y=f;vy=0;onGround=true;}
+}
+
+// AI body is kept upright (the equivalent of freezing Rigidbody X/Z rotation).
+// Patrol uses smooth velocity steering; detection checks both the player's torso and head area.
+function updateBotAI(dt){
+ tagCooldownLeft=Math.max(0,tagCooldownLeft-dt);
+ const bodyPos=player.position.clone().add(new THREE.Vector3(0,.9,0));
+ const headPos=player.position.clone().add(new THREE.Vector3(0,2.0,0));
+ const seesBody=bot.position.distanceTo(bodyPos)<=aiSettings.detectionRadius;
+ const seesHead=bot.position.distanceTo(headPos)<=aiSettings.detectionRadius;
+ aiState=(seesBody||seesHead)?'chase':'patrol';
+ let destination;
+ let speed;
+ if(aiState==='chase'){destination=player.position.clone();speed=aiSettings.chaseSpeed;}
+ else{
+   destination=patrolWaypoints[patrolIndex];
+   if(bot.position.distanceTo(destination)<1.0)patrolIndex=(patrolIndex+1)%patrolWaypoints.length;
+   destination=patrolWaypoints[patrolIndex];speed=aiSettings.patrolSpeed;
+ }
+ const desired=new THREE.Vector3(destination.x-bot.position.x,0,destination.z-bot.position.z);
+ if(desired.lengthSq()>.001)desired.normalize().multiplyScalar(speed);
+ // Smooth steering acts like a velocity-driven Rigidbody controller.
+ botVelocity.x=THREE.MathUtils.damp(botVelocity.x,desired.x,4.5,dt);
+ botVelocity.z=THREE.MathUtils.damp(botVelocity.z,desired.z,4.5,dt);
+ const oldX=bot.position.x,oldZ=bot.position.z;
+ bot.position.x+=botVelocity.x*dt;bot.position.z+=botVelocity.z*dt;
+ bot.position.x=THREE.MathUtils.clamp(bot.position.x,-103.5,103.5);bot.position.z=THREE.MathUtils.clamp(bot.position.z,-103.5,103.5);
+ // Simple ledge/ground awareness: don't walk off the playable floor.
+ if(Math.abs(bot.position.x)>=103.8||Math.abs(bot.position.z)>=103.8){bot.position.x=oldX;bot.position.z=oldZ;botVelocity.multiplyScalar(-.25);}
+ // For a larger Unity/Three.js level, add a forward raycast or NavMesh check here
+ // to steer around tree trunks and other obstacles instead of walking into them.
+ if(botVelocity.lengthSq()>.08)bot.rotation.y=Math.atan2(botVelocity.x,botVelocity.z);
+ bot.rotation.x=0;bot.rotation.z=0;
+ // Hop toward the player when they are on a nearby raised platform.
+ if(aiState==='chase'&&player.position.y>bot.position.y+1.2&&botGround&&bot.position.distanceTo(player.position)<9){botVy=8;botGround=false;}
+ botVy-=22*dt;bot.position.y+=botVy*dt;
+ const floor=floorAt(bot.position.x,bot.position.z,bot.position.y);
+ if(bot.position.y<=floor){bot.position.y=floor;botVy=0;botGround=true;}
+ // A short catch cooldown prevents repeated tag events while overlapping.
+ const horizontal=Math.hypot(player.position.x-bot.position.x,player.position.z-bot.position.z);
+ const vertical=Math.abs((player.position.y+0.8)-(bot.position.y+0.8));
+ if(horizontal<aiSettings.tagDistance&&vertical<2.2&&tagCooldownLeft<=0){
+   tags++;tagsEl.textContent=tags;tagCooldownLeft=aiSettings.tagCooldown;
+   status.textContent='Tagged! Keep running!';
+ }
+}
+function moveWithVR(dt){
+ if(!renderer.xr.isPresenting)return;
+ const session=renderer.xr.getSession();if(!session)return;
+ const sources=[...session.inputSources];
+ const source=sources.find(x=>x.gamepad&&x.handedness==='left')||sources.find(x=>x.gamepad);
+ if(!source)return;
+ const axes=source.gamepad.axes||[];
+ // Quest thumbsticks commonly expose their primary axes at 2/3; fall back to 0/1.
+ let sx=axes.length>=4?axes[2]:axes[0],sy=axes.length>=4?axes[3]:axes[1];
+ if(!Number.isFinite(sx)||!Number.isFinite(sy))return;
+ const dead=.16;if(Math.abs(sx)<dead)sx=0;if(Math.abs(sy)<dead)sy=0;
+ const head=renderer.xr.getCamera(camera);const forward=new THREE.Vector3(0,0,-1).applyQuaternion(head.quaternion);forward.y=0;forward.normalize();
+ const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize();
+ const move=forward.multiplyScalar(-sy).add(right.multiplyScalar(sx));
+ if(move.lengthSq()>.001){move.normalize();player.position.x+=move.x*6.3*dt;player.position.z+=move.z*6.3*dt;player.rotation.y=Math.atan2(move.x,move.z);}
+ player.position.x=THREE.MathUtils.clamp(player.position.x,-103.5,103.5);player.position.z=THREE.MathUtils.clamp(player.position.z,-103.5,103.5);
+ const jump=sources.some(x=>x.gamepad&&x.gamepad.buttons&&x.gamepad.buttons.some((b,i)=>i>0&&b.pressed));
+ if(jump&&onGround){vy=9.5;onGround=false;}
+ vy-=22*dt;player.position.y+=vy*dt;const floor=floorAt(player.position.x,player.position.z,player.position.y);if(player.position.y<=floor){player.position.y=floor;vy=0;onGround=true;}
+}
+function animate(now){let dt=Math.min((now-last)/1000,.035);last=now;
+for(const cloud of cloudGroups){cloud.position.x+=cloud.userData.drift*dt;if(cloud.position.x>125)cloud.position.x=-125;}
+if(started&&!ended){elapsed+=dt;if(renderer.xr.isPresenting)moveWithVR(dt);else moveActor(player,dt);updateBotAI(dt);
+
+}
+// First-person camera follows the player's head height; visible forearms/hands stay in view.
+camera.position.set(player.position.x,player.position.y+1.62,player.position.z);
+if(!renderer.xr.isPresenting){camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);}
+const handBob=Math.sin(elapsed*9)*.025*(keys.w||keys.a||keys.s||keys.d?1:0);
+viewHands.position.y=handBob;viewHands.rotation.z=Math.sin(elapsed*5)*.012;
+renderer.render(scene,camera);
+}
+renderer.setAnimationLoop(animate);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+renderer.xr.addEventListener('sessionstart',()=>{document.getElementById('vrButton').textContent='🥽 VR Active';status.textContent='VR mode: left stick moves, press a controller button to jump';});
+renderer.xr.addEventListener('sessionend',()=>{document.getElementById('vrButton').textContent='🥽 Enter VR';});
+</script></body></html>
